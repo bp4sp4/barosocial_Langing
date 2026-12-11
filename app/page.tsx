@@ -365,7 +365,7 @@ function LandingContent() {
             <div className={styles.consentControls}><label className={styles.consentLabel}><input name="privacy" type="checkbox" required checked={privacyAgreed} onChange={(event) => setPrivacyAgreed(event.target.checked)} /><span>개인정보 수집 및 이용에 동의합니다. <b>필수</b></span></label><button type="button" className={styles.formAgreeLink} onClick={() => setShowPrivacyModal(true)}>내용 보기</button></div>
           </div>
           {submitError && <p className={styles.submitError} role="alert">{submitError}</p>}
-          <button type="submit" className={styles.formSubmit} disabled={!isFormValid || loading || done}>{loading ? "신청 내용을 접수하고 있습니다..." : !legacy && method === "ai" ? "신청하고 AI 상담 시작" : !legacy && method === "call" ? "전화 상담 신청하기" : "내 준비 방법 상담 신청하기"}</button>
+          <button type="submit" className={styles.formSubmit} disabled={!isFormValid || loading || done || slotReady === null}>{loading ? "신청 내용을 접수하고 있습니다..." : slotReady === null ? "확인 중..." : !legacy && method === "ai" ? "신청하고 AI 상담 시작" : !legacy && method === "call" ? "전화 상담 신청하기" : "내 준비 방법 상담 신청하기"}</button>
           <p className={styles.formResponseNote}>상담으로 필요한 기간과 비용을 확인하신 뒤,<br />시작 여부를 결정하셔도 괜찮아요.</p>
           <p className={styles.consultContactNote}>신청 후 한평생 담당자가 전화로 연락드려요.</p>
         </form>
