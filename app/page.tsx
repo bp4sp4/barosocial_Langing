@@ -78,7 +78,14 @@ function LandingContent() {
   });
   // 상담 예약(2026-12-10 주말 상담) — 예전 「연락받기 편한 시간 · 빠른 상담 · 상담 일정 메모」 자리. 고르지 않아도 신청된다
   const [slot, setSlot] = useState<SlotChoice | null>(null);
-  const [slotReady, setSlotReady] = useState(false);
+  // null = 오피스에 묻는 중, true = 주말 상담(상담 방법 · 예약 칸), false = 평일 — 예전 신청서 그대로(2026-12-11 영업팀:
+  //   주말 상담은 주말에만, 오피스 「주말 상담 설정」 시간표로 켜고 끈다. 꺼진 때 · 오피스를 못 부를 때도 예전 모양)
+  const [slotReady, setSlotReady] = useState<boolean | null>(null);
+  const legacy = slotReady === false;
+  // 예전 신청서 칸 — 연락받기 편한 시간 · 빠른 상담 · 상담 일정 메모 (평일)
+  const [fastConsult, setFastConsult] = useState(false);
+  const [preferredTimes, setPreferredTimes] = useState<string[]>([]);
+  const [consultMemo, setConsultMemo] = useState("");
   // 상담 방법 세 갈래(2026-12-11 영업팀) — 평일 상담 예약 · 즉시 채팅 상담(AI) · 즉시 통화 상담(주말). 고르지 않아도 신청된다
   const [method, setMethod] = useState<ConsultMethod | null>(null);
   const [submittedMethod, setSubmittedMethod] = useState<ConsultMethod | null>(null);
@@ -217,7 +224,7 @@ function LandingContent() {
   const handleSubmit = async () => {
     if (loading || done || !isFormValid) return;
     // 예약 칸은 「평일 상담 예약」일 때만(세 갈래가 안 보이면 method 는 비어 있고 칸만 보인다)
-    const useSlot = method === "ai" || method === "call" ? null : slot;
+    const useSlot = legacy || method === "ai" || method === "call" ? null : slot;
     setLoading(true);
     setSubmitError("");
     try {
@@ -251,7 +258,10 @@ function LandingContent() {
           reason: formData.reason,
           reservation: useSlot && !useSlot.any ? { day: useSlot.day, hour: useSlot.hour } : null,
           // 「시간 상관없음」 — 예약 없이 상담 희망 시간 칸에 남긴다(오피스 문의 DB 에 보인다, 2026-12-11)
-          consult_time_memo: useSlot?.any ? ANY_SLOT_MEMO : undefined,
+          ...(legacy
+            ? // 평일(예전 신청서) — 빠른 상담 · 선호 시간 · 메모를 예전처럼 보낸다
+              { fast_consultation: fastConsult, preferred_times: preferredTimes, consult_time_memo: consultMemo || null }
+            : { consult_time_memo: useSlot?.any ? ANY_SLOT_MEMO : undefined }),
           marketingAgreed,
           click_source,
           event_id: eventId,
@@ -288,8 +298,9 @@ function LandingContent() {
             : "",
       );
       setRetry(failed && saved.reserveToken ? { token: saved.reserveToken, message: failed } : null);
-      setChatToken(saved.reserveToken ?? "");
-      setSubmittedMethod(method);
+      // 평일(예전 신청서)에는 완료 팝업에 AI 채팅을 붙이지 않는다
+      setChatToken(legacy ? "" : saved.reserveToken ?? "");
+      setSubmittedMethod(legacy ? null : method);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).dataLayer = (window as any).dataLayer || [];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -298,6 +309,9 @@ function LandingContent() {
       setFormData({ name: "", contact: "", residence: "", education: "", hope_course: "사회복지사", reason: "" });
       setSlot(null);
       setMethod(null);
+      setPreferredTimes([]);
+      setFastConsult(false);
+      setConsultMemo("");
       setPrivacyAgreed(false);
     } catch (e) {
       setSubmitError(
@@ -332,19 +346,26 @@ function LandingContent() {
               <div className={styles.formField}><label htmlFor="consult-contact" className={styles.inputLabel}>연락처 <span>필수</span></label><input id="consult-contact" name="contact" type="tel" inputMode="tel" autoComplete="tel" className={styles.formInput} placeholder="연락받으실 휴대전화번호" required maxLength={13} value={formData.contact} aria-invalid={!!contactError} aria-describedby={contactError ? "contact-error" : undefined} onChange={(event) => { const value = formatContact(event.target.value); setFormData({ ...formData, contact: value }); setContactError(""); }} onBlur={() => validateContact(formData.contact)} />{contactError && <p id="contact-error" className={styles.errorMsg} role="alert">{contactError}</p>}</div>
               <div className={styles.formField}><label htmlFor="consult-education" className={styles.inputLabel}>최종학력 <span>필수</span></label><select id="consult-education" name="education" required className={styles.formSelect} value={formData.education} aria-describedby="education-help" onChange={(event) => setFormData({ ...formData, education: event.target.value })}><option value="">최종학력을 선택해주세요</option><option value="고졸">고졸</option><option value="전문대졸">전문대졸</option><option value="대졸">대졸</option><option value="대학원 이상">대학원 이상</option><option value="기타">그 외 · 상담 시 확인</option></select><p id="education-help" className={styles.formHelp}>최종학력에 따라 과정이 조금씩 달라져요!</p></div>
             </div></div>
+            {legacy && (<>
+            <div className={styles.optionalField}><div className={styles.optionalFieldHead}><p id="preferred-time-label" className={styles.optionalFieldLabel}>연락받기 편한 시간 <span className={styles.optionalHint}>선택</span></p><p className={styles.optionalFieldHelp}>복수 선택 가능 · 선택하지 않으셔도 상담받을 수 있습니다.</p></div><div className={styles.timeGrid} role="group" aria-labelledby="preferred-time-label">{["09:00~13:00", "14:00~17:00", "17:00~19:00"].map(time => { const selected = preferredTimes.includes(time); return <button type="button" key={time} aria-pressed={selected} className={`${styles.timeChip} ${selected ? styles.timeChipSel : ""}`} onClick={() => setPreferredTimes(previous => selected ? previous.filter(value => value !== time) : [...previous, time])}>{time}</button>; })}</div></div>
+            <div className={styles.visibleFastConsult}><label className={styles.fastConsultRow}><input type="checkbox" name="fast_consultation" className={styles.reasonCheckbox} checked={fastConsult} onChange={(event) => setFastConsult(event.target.checked)} /><span className={styles.fastConsultLabel}>빠른 상담을 원합니다.</span><span className={styles.optionalHint}>선택</span></label><p className={styles.fastConsultDesc}>빠른 연락을 원하시면 체크해주세요.</p></div>
+            </>)}
             <div className={`${styles.optionalField} ${slotReady ? "" : styles.slotHidden}`}><div className={styles.optionalFieldHead}><p className={styles.optionalFieldLabel}>상담 받을 시간 <span className={styles.optionalHint}>선택</span></p><p className={styles.optionalFieldHelp}>고르지 않으셔도 담당자가 연락드려요.</p></div>
               <ConsultSlotPicker value={slot} onChange={(v) => { setSlot(v); if (v) setMethod("reserve"); }} onReady={setSlotReady} methods method={method} onMethodChange={(m) => { setMethod(m); if (m !== "reserve") setSlot(null); }} classes={{ methodRow: styles.methodRow, methodChip: styles.methodChip, methodChipSel: styles.methodChipSel, methodTitle: styles.methodTitle, methodDesc: styles.methodDesc, wrap: styles.slotWrap, dayRow: styles.slotDays, dayChip: styles.slotDay, dayChipSel: styles.slotDaySel, hourGrid: styles.slotHours, hourChip: `${styles.timeChip} ${styles.slotHour}`, hourChipSel: styles.timeChipSel, hourChipOff: styles.slotOff, left: styles.slotLeft, anyChip: styles.slotAny, note: styles.slotNote }} />
             </div>
             <details className={styles.additionalFields}><summary>미리 전달할 내용 <span>선택</span></summary><div className={styles.additionalFieldsBody}>
               <div className={styles.formField}><label htmlFor="consult-residence" className={styles.inputLabel}>거주 지역</label><input id="consult-residence" name="residence" type="text" className={styles.formInput} placeholder="예: 서울 도봉구" maxLength={60} value={formData.residence} onChange={(event) => setFormData({ ...formData, residence: event.target.value })} /><p className={styles.formHelp}>실습 준비 안내에 참고합니다.</p></div>
               <fieldset className={styles.reasonSection}><legend className={styles.reasonLabel}>취득사유</legend><div className={styles.reasonGroup}>{["즉시취업", "이직", "미래준비", "취미"].map(option => { const selected = formData.reason.split(", ").includes(option); return <label key={option} className={`${styles.reasonItem} ${selected ? styles.reasonItemSel : ""}`}><input type="checkbox" className={styles.reasonCheckbox} checked={selected} onChange={() => { const current = formData.reason.split(", ").filter(Boolean); setFormData({ ...formData, reason: (selected ? current.filter(value => value !== option) : [...current, option]).join(", ") }); }} />{option}</label>; })}</div></fieldset>
+              {legacy && (
+              <div className={styles.formField}><label htmlFor="consult-memo" className={styles.inputLabel}>상담 일정·문의 메모 <span className={styles.optionalHint}>25자 이내</span></label><input id="consult-memo" name="memo" type="text" className={styles.memoInput} maxLength={25} placeholder="편한 요일이나 궁금한 점을 남겨주세요" value={consultMemo} onChange={(event) => setConsultMemo(event.target.value)} /></div>
+              )}
             </div></details>
           </div></div>
           <div className={styles.consentGroup}>
             <div className={styles.consentControls}><label className={styles.consentLabel}><input name="privacy" type="checkbox" required checked={privacyAgreed} onChange={(event) => setPrivacyAgreed(event.target.checked)} /><span>개인정보 수집 및 이용에 동의합니다. <b>필수</b></span></label><button type="button" className={styles.formAgreeLink} onClick={() => setShowPrivacyModal(true)}>내용 보기</button></div>
           </div>
           {submitError && <p className={styles.submitError} role="alert">{submitError}</p>}
-          <button type="submit" className={styles.formSubmit} disabled={!isFormValid || loading || done}>{loading ? "신청 내용을 접수하고 있습니다..." : method === "ai" ? "신청하고 AI 상담 시작" : method === "call" ? "전화 상담 신청하기" : "내 준비 방법 상담 신청하기"}</button>
+          <button type="submit" className={styles.formSubmit} disabled={!isFormValid || loading || done}>{loading ? "신청 내용을 접수하고 있습니다..." : !legacy && method === "ai" ? "신청하고 AI 상담 시작" : !legacy && method === "call" ? "전화 상담 신청하기" : "내 준비 방법 상담 신청하기"}</button>
           <p className={styles.formResponseNote}>상담으로 필요한 기간과 비용을 확인하신 뒤,<br />시작 여부를 결정하셔도 괜찮아요.</p>
           <p className={styles.consultContactNote}>신청 후 한평생 담당자가 전화로 연락드려요.</p>
         </form>
@@ -397,7 +418,7 @@ function LandingContent() {
                 <strong>2. 수집 및 이용하는 개인정보 항목</strong>
                 필수 - 이름, 연락처(휴대전화번호), 최종학력, 상담 과정
                 <br />
-                선택 - 거주 지역, 취득사유, 상담 예약 일시, AI 상담 및 대화 기록
+                {legacy ? "선택 - 거주 지역, 취득사유, 빠른 상담 여부, 상담 선호 시간, 상담 메모" : "선택 - 거주 지역, 취득사유, 상담 예약 일시, AI 상담 및 대화 기록"}
               </p>
               <p className={styles.modalItem}>
                 <strong>3. 동의 거부 권리</strong>
